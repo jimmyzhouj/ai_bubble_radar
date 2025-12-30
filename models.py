@@ -1,0 +1,36 @@
+"""
+Pydantic data models for AI Bubble Radar.
+"""
+from datetime import datetime
+from typing import Optional
+from pydantic import BaseModel, Field
+
+
+class ArticleAnalysis(BaseModel):
+    """Analysis result for a single article."""
+    url: str
+    title: str = ""
+    relevance_score: int = Field(default=0, ge=0, le=100, description="0-100 relevance to bubble indicators")
+    risk_signals: list[str] = Field(default_factory=list, description="Detected risk signals")
+    summary: str = ""
+    is_new: bool = True  # False if skipped (already in storage)
+
+
+class ScanResult(BaseModel):
+    """Complete scan result returned by /run-scan endpoint."""
+    bubble_probability: int = Field(default=0, ge=0, le=100, description="0-100 probability score")
+    risk_level: str = ""  # e.g., "noise", "rising", "high", "burst"
+    interpretation: str = ""
+    analyses: list[ArticleAnalysis] = Field(default_factory=list)
+    keywords_used: list[str] = Field(default_factory=list)
+    articles_analyzed: int = 0
+    articles_skipped: int = 0  # Already in storage
+    timestamp: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+
+
+class StoredArticle(BaseModel):
+    """Article record stored in SQLite."""
+    url: str
+    content: str = ""
+    news_date: Optional[str] = None
+    store_date: str = Field(default_factory=lambda: datetime.utcnow().isoformat())

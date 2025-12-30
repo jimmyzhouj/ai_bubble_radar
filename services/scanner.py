@@ -1,0 +1,169 @@
+"""
+Scanner orchestration for AI Bubble Radar.
+Coordinates the two-stage scan workflow.
+"""
+from datetime import datetime
+from pathlib import Path
+
+from logging_config import get_logger, debug_step
+from models import ArticleAnalysis, ScanResult, StoredArticle
+from services.llm_client import LLMClient
+from services.search_client import SearchClient
+from services.storage import ArticleStorage
+
+logger = get_logger("scanner")
+
+# Maximum articles to analyze per scan
+MAX_ARTICLES = 15
+
+# Path to background context
+BACKGROUND_PATH = Path(__file__).parent.parent / "doc" / "background.md"
+
+
+class Scanner:
+    """Orchestrates the two-stage scan workflow."""
+    
+    def __init__(self):
+        self.llm_client = LLMClient()
+        self.search_client = SearchClient()
+        self.storage = ArticleStorage()
+        logger.info("Scanner initialized")
+    
+    def _load_background(self) -> str:
+        """Load strategic context from background.md."""
+        try:
+            content = BACKGROUND_PATH.read_text(encoding="utf-8")
+            logger.debug(f"Loaded background context: {len(content)} chars")
+            return content
+        except Exception as e:
+            logger.error(f"Failed to load background.md: {e}")
+            return ""
+    
+    async def run_scan(self) -> ScanResult:
+        """Execute the complete two-stage scan workflow."""
+        logger.info("=" * 60)
+        logger.info("Starting scan workflow")
+        logger.info("=" * 60)
+        
+        # Step 1: Load strategic context
+        debug_step(logger, "LOAD BACKGROUND", f"Reading from {BACKGROUND_PATH}")
+        background = self._load_background()
+        if not background:
+            logger.error("No background context available")
+            return ScanResult(interpretation="Failed: No background context")
+        logger.info(f"✓ Background loaded: {len(background)} characters")
+        
+        # Step 2: Generate keywords
+        debug_step(logger, "GENERATE KEYWORDS", "Using LLM to generate search keywords")
+        logger.info("STAGE 1: Keyword generation and search")
+        keywords = self.llm_client.generate_keywords(background)
+        logger.info(f"✓ Generated {len(keywords)} keywords: {keywords}")
+        
+        # Step 3: Search for articles
+        debug_step(logger, "SEARCH ARTICLES", f"Searching with {len(keywords)} keywords")
+        search_results = await self.search_client.search_multiple(keywords)
+        logger.info(f"✓ Found {len(search_results)} unique articles from search")
+        
+        if not search_results:
+            logger.warning("No search results found")
+            return ScanResult(
+                keywords_used=keywords,
+                interpretation="No articles found matching the search criteria"
+            )
+        
+        # Stage 2: Analyze each article (with deduplication)
+        debug_step(logger, "ANALYZE ARTICLES", f"Processing up to {MAX_ARTICLES} articles with deduplication")
+        logger.info("STAGE 2: Article analysis with deduplication")
+        analyses = []
+        articles_skipped = 0
+        articles_analyzed = 0
+        
+        for i, result in enumerate(search_results[:MAX_ARTICLES]):
+            url = result.get("url", "")
+            if not url:
+                continue
+            
+            article_num = f"[{i+1}/{min(len(search_results), MAX_ARTICLES)}]"
+            
+            # Check if already analyzed
+            if self.storage.url_exists(url):
+                debug_step(logger, f"SKIP ARTICLE {article_num}", f"Already in storage: {url[:50]}...")
+                logger.info(f"{article_num} SKIP (already stored): {url[:60]}...")
+                articles_skipped += 1
+                analyses.append(ArticleAnalysis(
+                    url=url,
+                    title=result.get("title", "Previously analyzed"),
+                    is_new=False
+                ))
+                continue
+            
+            # Analyze new article
+            debug_step(logger, f"ANALYZE ARTICLE {article_num}", f"Sending to LLM: {url[:50]}...")
+            logger.info(f"{article_num} Analyzing: {url[:60]}...")
+            analysis_result = self.llm_client.analyze_article(url, background)
+            
+            analysis = ArticleAnalysis(
+                url=url,
+                title=analysis_result.get("title", ""),
+                relevance_score=analysis_result.get("relevance_score", 0),
+                risk_signals=analysis_result.get("risk_signals", []),
+                summary=analysis_result.get("summary", ""),
+                is_new=True
+            )
+            analyses.append(analysis)
+            articles_analyzed += 1
+            logger.info(f"✓ Analysis complete: relevance={analysis.relevance_score}, signals={len(analysis.risk_signals)}")
+            
+            # Store the article
+            debug_step(logger, f"STORE ARTICLE {article_num}", f"Saving to SQLite")
+            stored = StoredArticle(
+                url=url,
+                content=analysis.summary,
+                news_date=result.get("date"),
+                store_date=datetime.utcnow().isoformat()
+            )
+            self.storage.save_article(stored)
+            logger.info(f"✓ Article stored in database")
+        
+        logger.info(f"Analysis complete: {articles_analyzed} analyzed, {articles_skipped} skipped")
+        
+        # Step 4: Calculate probability
+        new_analyses = [a for a in analyses if a.is_new and a.relevance_score > 0]
+        
+        if new_analyses:
+            debug_step(logger, "CALCULATE PROBABILITY", f"Synthesizing {len(new_analyses)} relevant analyses")
+            logger.info("Calculating bubble probability")
+            probability_result = self.llm_client.calculate_probability(
+                [a.model_dump() for a in new_analyses],
+                background
+            )
+            logger.info(f"✓ Probability: {probability_result.get('bubble_probability', 0)}% ({probability_result.get('risk_level', 'unknown')})")
+        else:
+            debug_step(logger, "SKIP PROBABILITY", "No new relevant analyses found")
+            logger.info("No new relevant analyses, using default probability")
+            probability_result = {
+                "bubble_probability": 0,
+                "risk_level": "noise",
+                "interpretation": "No new relevant articles to analyze"
+            }
+        
+        # Build final result
+        debug_step(logger, "BUILD RESULT", "Assembling scan result")
+        result = ScanResult(
+            bubble_probability=probability_result.get("bubble_probability", 0),
+            risk_level=probability_result.get("risk_level", "noise"),
+            interpretation=probability_result.get("interpretation", ""),
+            analyses=analyses,
+            keywords_used=keywords,
+            articles_analyzed=articles_analyzed,
+            articles_skipped=articles_skipped,
+            timestamp=datetime.utcnow().isoformat()
+        )
+        
+        logger.info("=" * 60)
+        logger.info(f"SCAN COMPLETE: {result.bubble_probability}% probability - {result.risk_level}")
+        logger.info(f"  → Analyzed: {articles_analyzed} | Skipped: {articles_skipped}")
+        logger.info("=" * 60)
+        
+        return result
+

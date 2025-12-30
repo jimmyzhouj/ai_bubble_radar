@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="AI Bubble Radar - Monitor signals of potential AI bubble burst">
+    <title>AI Bubble Radar</title>
+    <link rel="stylesheet" href="/static/styles.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header class="header">
+            <div class="logo">
+                <span class="logo-icon">📡</span>
+                <h1>AI Bubble Radar</h1>
+            </div>
+            <p class="tagline">Monitoring signals of potential AI bubble burst</p>
+        </header>
+
+        <!-- Main Content -->
+        <main class="main">
+            <!-- Scan Control -->
+            <section class="scan-control">
+                <button id="scanBtn" class="btn-scan">
+                    <span class="btn-icon">🔍</span>
+                    <span class="btn-text">Run Scan</span>
+                </button>
+                <div id="status" class="status"></div>
+            </section>
+
+            <!-- Probability Display -->
+            <section id="probability-section" class="probability-section hidden">
+                <div class="probability-card">
+                    <div class="probability-header">
+                        <h2>Bubble Burst Probability</h2>
+                        <span id="risk-badge" class="risk-badge">--</span>
+                    </div>
+                    <div class="probability-meter">
+                        <div id="probability-fill" class="probability-fill"></div>
+                        <span id="probability-value" class="probability-value">0%</span>
+                    </div>
+                    <p id="interpretation" class="interpretation"></p>
+                </div>
+            </section>
+
+            <!-- Stats -->
+            <section id="stats-section" class="stats-section hidden">
+                <div class="stat-card">
+                    <span class="stat-value" id="articles-analyzed">0</span>
+                    <span class="stat-label">Analyzed</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-value" id="articles-skipped">0</span>
+                    <span class="stat-label">Skipped</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-value" id="keywords-count">0</span>
+                    <span class="stat-label">Keywords</span>
+                </div>
+            </section>
+
+            <!-- Keywords Used -->
+            <section id="keywords-section" class="keywords-section hidden">
+                <h3>🔑 Keywords Used</h3>
+                <div id="keywords-list" class="keywords-list"></div>
+            </section>
+
+            <!-- Articles Analysis -->
+            <section id="articles-section" class="articles-section hidden">
+                <h3>📰 Article Analyses</h3>
+                <div id="articles-list" class="articles-list"></div>
+            </section>
+        </main>
+
+        <!-- Footer -->
+        <footer class="footer">
+            <p>Last scan: <span id="last-scan">Never</span></p>
+        </footer>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
