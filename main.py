@@ -56,6 +56,18 @@ async def run_scan():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.post("/clear-storage")
+async def clear_storage():
+    """Clear all stored articles from the database. Useful for debugging."""
+    logger.info("Received /clear-storage request")
+    try:
+        count = scanner.storage.clear_all()
+        return {"message": f"Cleared {count} articles from storage", "count": count}
+    except Exception as e:
+        logger.error(f"Clear storage failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8008)

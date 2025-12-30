@@ -97,3 +97,17 @@ class ArticleStorage:
             return count
         finally:
             conn.close()
+    
+    def clear_all(self) -> int:
+        """Delete all stored articles. Returns count of deleted articles."""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT COUNT(*) FROM articles")
+            count = cursor.fetchone()[0]
+            cursor.execute("DELETE FROM articles")
+            conn.commit()
+            logger.info(f"Cleared {count} articles from storage")
+            return count
+        finally:
+            conn.close()

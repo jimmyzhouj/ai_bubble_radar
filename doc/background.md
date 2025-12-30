@@ -12,8 +12,6 @@ The primary objective of this project is to monitor signals of a potential short
 5. OpenAI Paying Users: The number of paying subscribers starts to decrease.
 6. Nvidia Earnings: data-center segment growth, and next-quarter guidance vs consensus.
 7. Big Tech Capex: Meta, Microsoft, Google, or Amazon announce reductions in data center investment.
-8. OpenAI monthly revenue growth
-9. OpenAI monthly paid users growth
 
 
 ## “Bubble Burst Probability” scoring model (simple, robust)

@@ -17,7 +17,10 @@ class SearchClient:
     def __init__(self):
         self.api_key = os.getenv("SUPER_MIND_API_KEY")
         self.timeout = 30.0
-        logger.info("SearchClient initialized")
+        if self.api_key:
+            logger.info(f"SearchClient initialized with API key: {self.api_key[:8]}...")
+        else:
+            logger.error("SearchClient: SUPER_MIND_API_KEY not found in environment!")
     
     async def search(self, query: str) -> list[dict]:
         """Search for articles matching the query."""
@@ -42,8 +45,36 @@ class SearchClient:
                 response.raise_for_status()
                 
                 data = response.json()
-                results = data.get("results", [])
+                logger.debug(f"Search API response keys: {data.keys() if isinstance(data, dict) else type(data)}")
+                
+                # Parse the actual API response structure:
+                # {queries: [{keyword: ..., response: {results: [...], images: [...], ...}}], combined_answer: ...}
+                results = []
+                queries = data.get("queries", [])
+                for q in queries:
+                    resp = q.get("response", {})
+                    # Try to get results from the response
+                    if "results" in resp:
+                        for r in resp["results"]:
+                            results.append({
+                                "url": r.get("url", ""),
+                                "title": r.get("title", ""),
+                                "content": r.get("content", r.get("snippet", "")),
+                                "date": r.get("published_date", r.get("date", ""))
+                            })
+                    # Also try images as potential sources
+                    if "images" in resp and not results:
+                        for img in resp.get("images", [])[:3]:  # Limit images
+                            if img.get("url"):
+                                results.append({
+                                    "url": img.get("url", ""),
+                                    "title": img.get("description", "Image result"),
+                                    "content": img.get("description", ""),
+                                    "date": ""
+                                })
+                
                 logger.info(f"Search '{query}' returned {len(results)} results")
+                logger.debug(f"First result sample: {results[0] if results else 'None'}")
                 return results
         except httpx.HTTPStatusError as e:
             logger.error(f"Search HTTP error: {e.response.status_code} - {e.response.text}")

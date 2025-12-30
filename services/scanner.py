@@ -150,7 +150,7 @@ class Scanner:
         # Build final result
         debug_step(logger, "BUILD RESULT", "Assembling scan result")
         result = ScanResult(
-            bubble_probability=probability_result.get("bubble_probability", 0),
+            bubble_probability=int(probability_result.get("bubble_probability", 0)),
             risk_level=probability_result.get("risk_level", "noise"),
             interpretation=probability_result.get("interpretation", ""),
             analyses=analyses,
