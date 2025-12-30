@@ -5,11 +5,16 @@ Handles keyword generation, article analysis, and probability calculation.
 import json
 import os
 import re
+import time
 from openai import OpenAI
 
 from logging_config import get_logger
 
 logger = get_logger("llm_client")
+
+# Retry configuration
+MAX_RETRIES = 3
+RETRY_DELAY_BASE = 1  # seconds
 
 
 def extract_json(text: str) -> any:
@@ -48,6 +53,12 @@ def extract_json(text: str) -> any:
             pass
     
     raise ValueError(f"Could not extract JSON from response")
+
+
+def is_retryable_error(error: Exception) -> bool:
+    """Check if an error is retryable (503, overloaded, etc.)."""
+    error_str = str(error).lower()
+    return any(keyword in error_str for keyword in ["503", "overload", "unavailable", "rate limit", "429"])
 
 
 class LLMClient:
@@ -171,23 +182,35 @@ Risk level mapping:
 
 Return ONLY the JSON object."""
 
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.2
-            )
-            content = response.choices[0].message.content.strip()
-            logger.debug(f"Raw probability response: {content[:500]}...")
-            
-            # Extract JSON from response (handles thinking text)
-            result = extract_json(content)
-            logger.info(f"Probability calculated: {result.get('bubble_probability', 0)}% - {result.get('risk_level', 'unknown')}")
-            return result
-        except Exception as e:
-            logger.error(f"Failed to calculate probability: {e}")
-            return {
-                "bubble_probability": 0,
-                "risk_level": "noise",
-                "interpretation": f"Failed to calculate: {str(e)}"
-            }
+        last_error = None
+        for attempt in range(MAX_RETRIES):
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.2
+                )
+                content = response.choices[0].message.content.strip()
+                logger.debug(f"Raw probability response: {content[:500]}...")
+                
+                # Extract JSON from response (handles thinking text)
+                result = extract_json(content)
+                logger.info(f"Probability calculated: {result.get('bubble_probability', 0)}% - {result.get('risk_level', 'unknown')}")
+                return result
+            except Exception as e:
+                last_error = e
+                if is_retryable_error(e) and attempt < MAX_RETRIES - 1:
+                    delay = RETRY_DELAY_BASE * (2 ** attempt)
+                    logger.warning(f"Retryable error on attempt {attempt + 1}/{MAX_RETRIES}, waiting {delay}s: {e}")
+                    time.sleep(delay)
+                    continue
+                else:
+                    logger.error(f"Failed to calculate probability: {e}")
+                    break
+        
+        return {
+            "bubble_probability": 0,
+            "risk_level": "noise",
+            "interpretation": f"Failed to calculate (tried {MAX_RETRIES} times): {str(last_error)[:100]}"
+        }
+

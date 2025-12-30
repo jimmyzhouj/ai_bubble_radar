@@ -1,51 +1,53 @@
-/* AI Bubble Radar - Modern Dark Theme */
+/* AI Bubble Radar - Modern Light Theme */
 
 :root {
-    /* Color Palette */
-    --bg-primary: #0a0a0f;
-    --bg-secondary: #12121a;
-    --bg-card: rgba(25, 25, 35, 0.8);
-    --bg-glass: rgba(255, 255, 255, 0.05);
-    
-    --text-primary: #f0f0f5;
-    --text-secondary: #a0a0b0;
-    --text-muted: #606070;
-    
+    /* Color Palette - Light Theme */
+    --bg-primary: #f5f7fa;
+    --bg-secondary: #e8ecf1;
+    --bg-card: rgba(255, 255, 255, 0.9);
+    --bg-glass: rgba(0, 0, 0, 0.03);
+
+    --text-primary: #1a1a2e;
+    --text-secondary: #4a4a5a;
+    --text-muted: #8a8a9a;
+
     --accent-blue: #3b82f6;
     --accent-purple: #8b5cf6;
-    --accent-cyan: #06b6d4;
-    --accent-green: #10b981;
-    --accent-yellow: #f59e0b;
-    --accent-red: #ef4444;
-    
+    --accent-cyan: #0891b2;
+    --accent-green: #059669;
+    --accent-yellow: #d97706;
+    --accent-orange: #ea580c;
+
     --gradient-primary: linear-gradient(135deg, var(--accent-blue), var(--accent-purple));
-    --gradient-danger: linear-gradient(135deg, var(--accent-red), #f97316);
+    --gradient-danger: linear-gradient(135deg, var(--accent-orange), #dc2626);
     --gradient-success: linear-gradient(135deg, var(--accent-green), var(--accent-cyan));
-    
+
     /* Shadows */
-    --shadow-glow: 0 0 30px rgba(59, 130, 246, 0.3);
-    --shadow-card: 0 8px 32px rgba(0, 0, 0, 0.4);
-    
+    --shadow-glow: 0 4px 20px rgba(59, 130, 246, 0.25);
+    --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.08);
+
     /* Spacing */
     --spacing-xs: 0.5rem;
     --spacing-sm: 1rem;
     --spacing-md: 1.5rem;
     --spacing-lg: 2rem;
     --spacing-xl: 3rem;
-    
+
     /* Border Radius */
     --radius-sm: 8px;
     --radius-md: 12px;
     --radius-lg: 20px;
     --radius-full: 9999px;
-    
+
     /* Transitions */
     --transition-fast: 0.15s ease;
     --transition-base: 0.3s ease;
 }
 
 /* Reset & Base */
-*, *::before, *::after {
+*,
+*::before,
+*::after {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
@@ -62,9 +64,9 @@ body {
     color: var(--text-primary);
     line-height: 1.6;
     min-height: 100vh;
-    background-image: 
-        radial-gradient(ellipse at top, rgba(59, 130, 246, 0.1) 0%, transparent 50%),
-        radial-gradient(ellipse at bottom right, rgba(139, 92, 246, 0.08) 0%, transparent 50%);
+    background-image:
+        radial-gradient(ellipse at top, rgba(59, 130, 246, 0.05) 0%, transparent 50%),
+        radial-gradient(ellipse at bottom right, rgba(139, 92, 246, 0.04) 0%, transparent 50%);
 }
 
 /* Container */
@@ -97,8 +99,17 @@ body {
 }
 
 @keyframes pulse {
-    0%, 100% { transform: scale(1); opacity: 1; }
-    50% { transform: scale(1.1); opacity: 0.8; }
+
+    0%,
+    100% {
+        transform: scale(1);
+        opacity: 1;
+    }
+
+    50% {
+        transform: scale(1.1);
+        opacity: 0.8;
+    }
 }
 
 .logo h1 {
@@ -167,8 +178,13 @@ body {
 }
 
 @keyframes spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
+    from {
+        transform: rotate(0deg);
+    }
+
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .status {
@@ -187,14 +203,21 @@ body {
 }
 
 @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 .probability-card {
     background: var(--bg-card);
     backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(0, 0, 0, 0.08);
     border-radius: var(--radius-lg);
     padding: var(--spacing-lg);
     box-shadow: var(--shadow-card);
@@ -220,10 +243,25 @@ body {
     text-transform: uppercase;
 }
 
-.risk-badge.noise { background: var(--accent-green); color: #000; }
-.risk-badge.rising { background: var(--accent-yellow); color: #000; }
-.risk-badge.high { background: #f97316; color: #000; }
-.risk-badge.burst { background: var(--accent-red); color: white; }
+.risk-badge.noise {
+    background: var(--accent-green);
+    color: #000;
+}
+
+.risk-badge.rising {
+    background: var(--accent-yellow);
+    color: #000;
+}
+
+.risk-badge.high {
+    background: #f97316;
+    color: #000;
+}
+
+.risk-badge.burst {
+    background: var(--accent-red);
+    color: white;
+}
 
 .probability-meter {
     position: relative;
@@ -272,7 +310,7 @@ body {
 .stat-card {
     background: var(--bg-card);
     backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(0, 0, 0, 0.08);
     border-radius: var(--radius-md);
     padding: var(--spacing-md);
     text-align: center;
@@ -311,7 +349,7 @@ body {
 
 .keyword-tag {
     background: var(--bg-glass);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(0, 0, 0, 0.08);
     padding: var(--spacing-xs) var(--spacing-sm);
     border-radius: var(--radius-full);
     font-size: 0.85rem;
@@ -337,7 +375,7 @@ body {
 .article-card {
     background: var(--bg-card);
     backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(0, 0, 0, 0.08);
     border-radius: var(--radius-md);
     padding: var(--spacing-md);
     transition: all var(--transition-base);
@@ -385,9 +423,17 @@ body {
     background: var(--bg-secondary);
 }
 
-.relevance-score.high { color: var(--accent-red); }
-.relevance-score.medium { color: var(--accent-yellow); }
-.relevance-score.low { color: var(--accent-green); }
+.relevance-score.high {
+    color: var(--accent-red);
+}
+
+.relevance-score.medium {
+    color: var(--accent-yellow);
+}
+
+.relevance-score.low {
+    color: var(--accent-green);
+}
 
 .article-summary {
     color: var(--text-secondary);
@@ -402,8 +448,8 @@ body {
 }
 
 .signal-tag {
-    background: rgba(239, 68, 68, 0.15);
-    color: var(--accent-red);
+    background: rgba(234, 88, 12, 0.12);
+    color: var(--accent-orange);
     padding: 2px 8px;
     border-radius: var(--radius-sm);
     font-size: 0.8rem;
@@ -435,11 +481,11 @@ body {
     .logo h1 {
         font-size: 1.8rem;
     }
-    
+
     .stats-section {
         grid-template-columns: 1fr;
     }
-    
+
     .probability-header {
         flex-direction: column;
         gap: var(--spacing-sm);
