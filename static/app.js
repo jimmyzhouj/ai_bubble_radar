@@ -1,5 +1,5 @@
 /**
- * AI Bubble Radar - Frontend JavaScript
+ * AI Bubble Radar - Frontend JavaScript (SSE Streaming Version)
  */
 
 // DOM Elements
@@ -22,11 +22,12 @@ const lastScanEl = document.getElementById('last-scan');
 
 // State
 let isScanning = false;
+let eventSource = null;
 
 /**
- * Run the scan
+ * Run the scan using SSE (Server-Sent Events)
  */
-async function runScan() {
+function runScan() {
     if (isScanning) return;
 
     isScanning = true;
@@ -34,49 +35,153 @@ async function runScan() {
     scanBtn.classList.add('loading');
     scanBtn.querySelector('.btn-text').textContent = 'Scanning...';
     scanBtn.querySelector('.btn-icon').textContent = '⏳';
-    statusEl.textContent = 'Generating keywords and searching for articles...';
+    statusEl.textContent = 'Starting scan...';
     statusEl.classList.remove('error');
 
-    // Hide previous results
+    // Reset UI - show sections but empty them
     probabilitySection.classList.add('hidden');
-    statsSection.classList.add('hidden');
+    statsSection.classList.remove('hidden');
     keywordsSection.classList.add('hidden');
-    articlesSection.classList.add('hidden');
+    articlesSection.classList.remove('hidden');
 
-    try {
-        const response = await fetch('/run-scan', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            }
+    // Clear previous results
+    articlesList.innerHTML = '';
+    articlesAnalyzed.textContent = '0';
+    articlesSkipped.textContent = '0';
+    keywordsCount.textContent = '0';
+
+    // Create EventSource for SSE
+    eventSource = new EventSource('/scan-stream');
+
+    // Handle log events
+    eventSource.addEventListener('log', (e) => {
+        const data = JSON.parse(e.data);
+        statusEl.textContent = data.message;
+    });
+
+    // Handle skip events (previously analyzed articles)
+    eventSource.addEventListener('skip', (e) => {
+        const data = JSON.parse(e.data);
+        articlesSkipped.textContent = data.skipped_count;
+
+        // Add skipped article card
+        const cardHtml = createArticleCard({
+            url: data.url,
+            title: data.title,
+            is_new: false
         });
+        articlesList.insertAdjacentHTML('beforeend', cardHtml);
+    });
 
-        if (!response.ok) {
-            throw new Error(`Scan failed: ${response.status} ${response.statusText}`);
+    // Handle article events (newly analyzed)
+    eventSource.addEventListener('article', (e) => {
+        const data = JSON.parse(e.data);
+        articlesAnalyzed.textContent = data.analyzed_count;
+        statusEl.textContent = `Analyzed ${data.analyzed_count}/${data.max_articles} articles...`;
+
+        // Add article card
+        const cardHtml = createArticleCard({
+            url: data.url,
+            title: data.title,
+            relevance_score: data.relevance_score,
+            risk_signals: data.risk_signals,
+            summary: data.summary,
+            indicator_category: data.indicator_category,
+            is_new: true
+        });
+        articlesList.insertAdjacentHTML('beforeend', cardHtml);
+    });
+
+    // Handle final result
+    eventSource.addEventListener('result', (e) => {
+        const result = JSON.parse(e.data);
+        displayFinalResult(result);
+        finishScan('Scan complete!');
+    });
+
+    // Handle errors
+    eventSource.addEventListener('error', (e) => {
+        if (e.data) {
+            const data = JSON.parse(e.data);
+            finishScan(`Error: ${data.message}`, true);
+        } else {
+            finishScan('Connection error', true);
         }
+    });
 
-        const result = await response.json();
-        displayResults(result);
-        statusEl.textContent = 'Scan complete!';
-        lastScanEl.textContent = new Date().toLocaleString();
+    // Handle connection error
+    eventSource.onerror = () => {
+        if (eventSource.readyState === EventSource.CLOSED) {
+            // Normal close, ignore
+        } else {
+            finishScan('Connection lost', true);
+        }
+    };
+}
 
-    } catch (error) {
-        console.error('Scan error:', error);
-        statusEl.textContent = `Error: ${error.message}`;
+/**
+ * Finish the scan and reset button state
+ */
+function finishScan(message, isError = false) {
+    if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+    }
+
+    isScanning = false;
+    scanBtn.disabled = false;
+    scanBtn.classList.remove('loading');
+    scanBtn.querySelector('.btn-text').textContent = 'Run Scan';
+    scanBtn.querySelector('.btn-icon').textContent = '🔍';
+    statusEl.textContent = message;
+    lastScanEl.textContent = new Date().toLocaleString();
+
+    if (isError) {
         statusEl.classList.add('error');
-    } finally {
-        isScanning = false;
-        scanBtn.disabled = false;
-        scanBtn.classList.remove('loading');
-        scanBtn.querySelector('.btn-text').textContent = 'Run Scan';
-        scanBtn.querySelector('.btn-icon').textContent = '🔍';
     }
 }
 
 /**
- * Display scan results
+ * Create article card HTML
  */
-function displayResults(result) {
+function createArticleCard(article) {
+    const isNew = article.is_new !== false;
+    const relevanceClass = getRelevanceClass(article.relevance_score || 0);
+
+    return `
+        <div class="article-card ${isNew ? '' : 'skipped'}">
+            <div class="article-header">
+                <div class="article-title">
+                    <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener">
+                        ${escapeHtml(article.title || 'Untitled')}
+                    </a>
+                </div>
+                ${isNew ?
+            `<span class="relevance-score ${relevanceClass}">${article.relevance_score || 0}%</span>` :
+            `<span class="skipped-badge">Previously analyzed</span>`
+        }
+            </div>
+            ${isNew && article.summary ? `<p class="article-summary">${escapeHtml(article.summary)}</p>` : ''}
+            ${isNew && article.risk_signals && article.risk_signals.length > 0 ? `
+                <div class="risk-signals">
+                    ${article.risk_signals.map(signal =>
+            `<span class="signal-tag">${escapeHtml(signal)}</span>`
+        ).join('')}
+                </div>
+            ` : ''}
+            ${isNew && article.indicator_category ? `
+                <div class="indicator-category">
+                    <span class="category-tag">${escapeHtml(article.indicator_category)}</span>
+                </div>
+            ` : ''}
+        </div>
+    `;
+}
+
+/**
+ * Display final probability result
+ */
+function displayFinalResult(result) {
     // Probability section
     probabilitySection.classList.remove('hidden');
 
@@ -99,51 +204,17 @@ function displayResults(result) {
     // Interpretation
     interpretationEl.textContent = result.interpretation || 'No interpretation available.';
 
-    // Stats section
-    statsSection.classList.remove('hidden');
+    // Update final stats
     articlesAnalyzed.textContent = result.articles_analyzed || 0;
     articlesSkipped.textContent = result.articles_skipped || 0;
-    keywordsCount.textContent = (result.keywords_used || []).length;
 
-    // Keywords section
+    // Keywords
     if (result.keywords_used && result.keywords_used.length > 0) {
+        keywordsCount.textContent = result.keywords_used.length;
         keywordsSection.classList.remove('hidden');
         keywordsList.innerHTML = result.keywords_used
             .map(kw => `<span class="keyword-tag">${escapeHtml(kw)}</span>`)
             .join('');
-    }
-
-    // Articles section
-    if (result.analyses && result.analyses.length > 0) {
-        articlesSection.classList.remove('hidden');
-        articlesList.innerHTML = result.analyses.map(article => {
-            const isNew = article.is_new !== false;
-            const relevanceClass = getRelevanceClass(article.relevance_score || 0);
-
-            return `
-                <div class="article-card ${isNew ? '' : 'skipped'}">
-                    <div class="article-header">
-                        <div class="article-title">
-                            <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener">
-                                ${escapeHtml(article.title || 'Untitled')}
-                            </a>
-                        </div>
-                        ${isNew ?
-                    `<span class="relevance-score ${relevanceClass}">${article.relevance_score || 0}%</span>` :
-                    `<span class="skipped-badge">Previously analyzed</span>`
-                }
-                    </div>
-                    ${isNew && article.summary ? `<p class="article-summary">${escapeHtml(article.summary)}</p>` : ''}
-                    ${isNew && article.risk_signals && article.risk_signals.length > 0 ? `
-                        <div class="risk-signals">
-                            ${article.risk_signals.map(signal =>
-                    `<span class="signal-tag">${escapeHtml(signal)}</span>`
-                ).join('')}
-                        </div>
-                    ` : ''}
-                </div>
-            `;
-        }).join('');
     }
 }
 

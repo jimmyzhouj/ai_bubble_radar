@@ -206,3 +206,142 @@ class Scanner:
         
         return result
 
+    async def run_scan_stream(self):
+        """Execute scan workflow as a generator, yielding SSE events."""
+        import json
+        
+        def sse_event(event_type: str, data: dict) -> str:
+            """Format data as SSE event."""
+            return f"event: {event_type}\ndata: {json.dumps(data)}\n\n"
+        
+        logger.info("=" * 60)
+        logger.info("Starting STREAMING scan workflow")
+        logger.info("=" * 60)
+        
+        # Step 1: Load background
+        yield sse_event("log", {"message": "Loading strategic context..."})
+        background = self._load_background()
+        if not background:
+            yield sse_event("error", {"message": "Failed: No background context"})
+            return
+        
+        # Step 2: Generate keywords
+        yield sse_event("log", {"message": "Generating search keywords..."})
+        keywords = self.llm_client.generate_keywords(background)
+        yield sse_event("log", {"message": f"Generated {len(keywords)} keywords: {', '.join(keywords[:3])}..."})
+        
+        # Step 3: Search for articles
+        yield sse_event("log", {"message": "Searching for articles..."})
+        search_results = await self.search_client.search_multiple(keywords)
+        yield sse_event("log", {"message": f"Found {len(search_results)} unique articles"})
+        
+        if not search_results:
+            yield sse_event("result", {
+                "bubble_probability": 0,
+                "risk_level": "noise",
+                "interpretation": "No articles found matching the search criteria",
+                "articles_analyzed": 0,
+                "articles_skipped": 0
+            })
+            return
+        
+        # Stage 2: Analyze articles
+        analyses = []
+        articles_skipped = 0
+        articles_analyzed = 0
+        
+        for i, result in enumerate(search_results):
+            if articles_analyzed >= MAX_ARTICLES:
+                break
+            
+            url = result.get("url", "")
+            if not url:
+                continue
+            
+            # Check if already analyzed
+            if self.storage.url_exists(url):
+                articles_skipped += 1
+                yield sse_event("skip", {
+                    "url": url,
+                    "title": result.get("title", "Previously analyzed"),
+                    "skipped_count": articles_skipped
+                })
+                analyses.append(ArticleAnalysis(
+                    url=url,
+                    title=result.get("title", "Previously analyzed"),
+                    is_new=False
+                ))
+                continue
+            
+            # Analyze new article
+            yield sse_event("log", {"message": f"Analyzing article {articles_analyzed + 1}/{MAX_ARTICLES}..."})
+            analysis_result = self.llm_client.analyze_article(url, background)
+            
+            analysis = ArticleAnalysis(
+                url=url,
+                title=analysis_result.get("title", ""),
+                relevance_score=analysis_result.get("relevance_score", 0),
+                risk_signals=analysis_result.get("risk_signals", []),
+                summary=analysis_result.get("summary", ""),
+                is_new=True
+            )
+            analyses.append(analysis)
+            articles_analyzed += 1
+            
+            # Store article
+            indicator_category = self._classify_indicator(analysis)
+            stored = StoredArticle(
+                url=url,
+                content=analysis.summary,
+                news_date=result.get("date"),
+                store_date=datetime.utcnow().isoformat(),
+                title=analysis.title,
+                relevance_score=analysis.relevance_score,
+                risk_signals=analysis.risk_signals,
+                indicator_category=indicator_category
+            )
+            self.storage.save_article(stored)
+            
+            # Yield article event
+            yield sse_event("article", {
+                "url": url,
+                "title": analysis.title,
+                "relevance_score": analysis.relevance_score,
+                "risk_signals": analysis.risk_signals,
+                "summary": analysis.summary,
+                "indicator_category": indicator_category,
+                "is_new": True,
+                "analyzed_count": articles_analyzed,
+                "max_articles": MAX_ARTICLES
+            })
+        
+        # Step 4: Calculate probability
+        new_analyses = [a for a in analyses if a.is_new and a.relevance_score > 0]
+        
+        if new_analyses:
+            yield sse_event("log", {"message": "Calculating bubble probability..."})
+            probability_result = self.llm_client.calculate_probability(
+                [a.model_dump() for a in new_analyses],
+                background
+            )
+        else:
+            probability_result = {
+                "bubble_probability": 0,
+                "risk_level": "noise",
+                "interpretation": "No new relevant articles to analyze"
+            }
+        
+        # Final result
+        yield sse_event("result", {
+            "bubble_probability": int(probability_result.get("bubble_probability", 0)),
+            "risk_level": probability_result.get("risk_level", "noise"),
+            "interpretation": probability_result.get("interpretation", ""),
+            "articles_analyzed": articles_analyzed,
+            "articles_skipped": articles_skipped,
+            "keywords_used": keywords,
+            "timestamp": datetime.utcnow().isoformat()
+        })
+        
+        logger.info("=" * 60)
+        logger.info(f"STREAMING SCAN COMPLETE: {probability_result.get('bubble_probability', 0)}%")
+        logger.info("=" * 60)

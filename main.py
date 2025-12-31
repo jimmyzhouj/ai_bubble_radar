@@ -7,7 +7,7 @@ from typing import Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 # Load environment variables first
@@ -55,6 +55,31 @@ async def run_scan():
     except Exception as e:
         logger.error(f"Scan failed: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/scan-stream")
+async def scan_stream():
+    """Execute scan with real-time SSE updates."""
+    logger.info("Received /scan-stream request (SSE)")
+    
+    async def event_generator():
+        try:
+            async for event in scanner.run_scan_stream():
+                yield event
+        except Exception as e:
+            import json
+            logger.error(f"Stream scan failed: {e}", exc_info=True)
+            yield f"event: error\ndata: {json.dumps({'message': str(e)})}\n\n"
+    
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"  # Disable nginx buffering
+        }
+    )
 
 
 @app.post("/clear-storage")
