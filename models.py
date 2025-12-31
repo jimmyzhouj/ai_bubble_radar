@@ -31,6 +31,11 @@ class ScanResult(BaseModel):
 class StoredArticle(BaseModel):
     """Article record stored in SQLite."""
     url: str
-    content: str = ""
+    content: str = ""  # Article summary
     news_date: Optional[str] = None
     store_date: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
+    # Enhanced storage fields
+    title: str = ""  # Article title
+    relevance_score: int = Field(default=0, ge=0, le=100)  # Relevance score (0-100)
+    risk_signals: list[str] = Field(default_factory=list)  # Detected risk signals
+    indicator_category: Optional[str] = None  # Which indicator: openai_revenue, openai_users, nvidia_earnings, capex_cuts, other

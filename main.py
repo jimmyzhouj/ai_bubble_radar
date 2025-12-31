@@ -3,9 +3,10 @@ FastAPI application entry point for AI Bubble Radar.
 """
 import os
 from pathlib import Path
+from typing import Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -13,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 load_dotenv()
 
 from logging_config import setup_logging, get_logger
-from models import ScanResult
+from models import ScanResult, StoredArticle
 from services.scanner import Scanner
 
 # Initialize logging
@@ -68,6 +69,48 @@ async def clear_storage():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/api/statistics")
+async def get_statistics():
+    """Get aggregate statistics of stored articles.
+    
+    Returns:
+        - total_articles: Total number of stored articles
+        - average_relevance_score: Average relevance score (0-100)
+        - high_relevance_count: Count of articles with relevance >= 70
+        - by_indicator: Article count by indicator category
+        - top_risk_signals: Top 10 most frequent risk signals
+        - total_unique_signals: Total unique risk signals
+    """
+    logger.info("Received /api/statistics request")
+    try:
+        stats = scanner.storage.get_signal_statistics()
+        return stats
+    except Exception as e:
+        logger.error(f"Get statistics failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/articles", response_model=list[StoredArticle])
+async def get_articles(
+    indicator: Optional[str] = Query(
+        None, 
+        description="Filter by indicator category: openai_revenue, openai_users, nvidia_earnings, capex_cuts, other"
+    )
+):
+    """Get stored articles, optionally filtered by indicator category."""
+    logger.info(f"Received /api/articles request (indicator={indicator})")
+    try:
+        if indicator:
+            articles = scanner.storage.get_articles_by_indicator(indicator)
+        else:
+            articles = scanner.storage.get_all_articles()
+        return articles
+    except Exception as e:
+        logger.error(f"Get articles failed: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8008)
+

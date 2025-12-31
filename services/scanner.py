@@ -39,6 +39,36 @@ class Scanner:
             logger.error(f"Failed to load background.md: {e}")
             return ""
     
+    def _classify_indicator(self, analysis: ArticleAnalysis) -> str:
+        """Classify article into indicator category based on content."""
+        # Combine text for keyword matching
+        text = f"{analysis.title} {analysis.summary} {' '.join(analysis.risk_signals)}".lower()
+        
+        # Define keyword patterns for each indicator
+        indicators = {
+            "openai_revenue": ["openai revenue", "openai earnings", "openai profit", "openai loss", 
+                               "openai funding", "openai valuation", "openai cash burn", "openai financing"],
+            "openai_users": ["openai users", "chatgpt users", "mau decline", "user decline", 
+                            "subscriber", "paying users", "active users", "chatgpt growth"],
+            "nvidia_earnings": ["nvidia", "nvda", "gpu demand", "data center revenue", 
+                               "nvidia earnings", "nvidia guidance"],
+            "capex_cuts": ["capex cut", "data center investment", "infrastructure spending", 
+                          "capital expenditure", "meta capex", "microsoft capex", "google capex", 
+                          "amazon capex", "hyperscaler"],
+        }
+        
+        # Score each indicator
+        scores = {}
+        for indicator, keywords in indicators.items():
+            score = sum(1 for kw in keywords if kw in text)
+            if score > 0:
+                scores[indicator] = score
+        
+        # Return highest scoring indicator, or "other" if no match
+        if scores:
+            return max(scores, key=scores.get)
+        return "other"
+    
     async def run_scan(self) -> ScanResult:
         """Execute the complete two-stage scan workflow."""
         logger.info("=" * 60)
@@ -114,16 +144,20 @@ class Scanner:
             articles_analyzed += 1
             logger.info(f"✓ Analysis complete: relevance={analysis.relevance_score}, signals={len(analysis.risk_signals)}")
             
-            # Store the article
+            # Store the article with enhanced fields
             debug_step(logger, f"STORE ARTICLE {article_num}", f"Saving to SQLite")
             stored = StoredArticle(
                 url=url,
                 content=analysis.summary,
                 news_date=result.get("date"),
-                store_date=datetime.utcnow().isoformat()
+                store_date=datetime.utcnow().isoformat(),
+                title=analysis.title,
+                relevance_score=analysis.relevance_score,
+                risk_signals=analysis.risk_signals,
+                indicator_category=self._classify_indicator(analysis)
             )
             self.storage.save_article(stored)
-            logger.info(f"✓ Article stored in database")
+            logger.info(f"✓ Article stored in database (category: {stored.indicator_category})")
         
         logger.info(f"Analysis complete: {articles_analyzed} analyzed, {articles_skipped} skipped")
         
