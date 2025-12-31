@@ -39,3 +39,53 @@
 - **Takeaway:** Be aware of shell-specific syntax differences when running commands on Windows
 
 ---
+
+### Trusted Source Whitelist Filtering Too Restrictive
+- **Date:** 2025-12-31
+- **Category:** Config
+- **Problem:** Only 2 out of 44 search results were analyzed because most sources were rejected as "untrusted"
+- **Root Cause:** Initial trusted sources list was too narrow (only ~12 domains), rejecting common sources like yahoo.com, fool.com
+- **Solution:** Expanded TRUSTED_SOURCES in source_config.py to include more financial/tech news sites with appropriate tier weights
+- **Takeaway:** When implementing source filtering, start with a broader list and tighten later based on quality assessment
+
+---
+
+### Indicator-Based Scoring Removes LLM From Final Calculation
+- **Date:** 2025-12-31
+- **Category:** Question
+- **Problem:** How to combine source weights with indicator weights for final probability calculation
+- **Root Cause:** User wanted deterministic, explainable scoring rather than LLM-generated probability
+- **Solution:** Changed calculate_probability to: (1) group articles by indicator, (2) weighted avg by source_weight per indicator, (3) apply indicator weights for final score
+- **Takeaway:** Deterministic calculations are more transparent and debuggable than LLM-generated aggregations
+
+---
+
+### Previously Analyzed Articles Missing Details
+- **Date:** 2025-12-31
+- **Category:** Bug
+- **Problem:** Previously analyzed articles showed only title, no summary/signals
+- **Root Cause:** Skip event only passed URL and title, not stored article data
+- **Solution:** Added get_article_by_url() to fetch stored data; updated scanner to include full details in skip events
+- **Takeaway:** When skipping previously processed items, still fetch and display their stored data for consistency
+
+---
+
+### Failed LLM Analysis Should Not Be Stored
+- **Date:** 2025-12-31
+- **Category:** Bug
+- **Problem:** Articles with "Analysis failed" were stored in DB, showing as "previously analyzed" on next scan with bad data
+- **Root Cause:** save_article was called unconditionally after analyze_article, even on failure
+- **Solution:** (1) Added retry logic (2 attempts) for JSON extraction, (2) Return analysis_failed flag on failure, (3) Skip storing if flag is set, (4) Added delete_failed_articles() cleanup method
+- **Takeaway:** Add explicit success/failure flags to analysis results and gate storage on success
+
+---
+
+### Skipped Articles Not Included in Probability Calculation
+- **Date:** 2025-12-31
+- **Category:** Bug
+- **Problem:** Final probability was 0% despite 15 skipped articles with high risk scores (50%+); only 5 new articles were considered
+- **Root Cause:** Probability calculation filtered to only `is_new=True` articles, ignoring valuable historical data from previously analyzed articles
+- **Solution:** Changed filter from `a.is_new and a.indicator_score > 0` to `a.indicator_score > 0` to include all analyses
+- **Takeaway:** When aggregating scores, consider whether historical/cached data should contribute to the final result
+
+---

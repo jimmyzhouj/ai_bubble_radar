@@ -53,12 +53,14 @@ def setup_logging() -> None:
     root_logger.setLevel(log_level)
     root_logger.addHandler(console_handler)
     
-    # Reduce noise from third-party libraries (unless in debug mode)
-    if not DEBUG_MODE:
-        logging.getLogger("httpx").setLevel(logging.WARNING)
-        logging.getLogger("httpcore").setLevel(logging.WARNING)
-        logging.getLogger("openai").setLevel(logging.INFO)
-        logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+    # ALWAYS reduce noise from third-party libraries
+    # These libraries produce excessive DEBUG logs that hide important app info
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    logging.getLogger("openai").setLevel(logging.WARNING)
+    logging.getLogger("openai._base_client").setLevel(logging.WARNING)
+    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+    logging.getLogger("uvicorn.error").setLevel(logging.INFO)
 
 
 def get_logger(name: str) -> logging.Logger:

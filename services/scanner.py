@@ -13,8 +13,8 @@ from services.storage import ArticleStorage
 
 logger = get_logger("scanner")
 
-# Maximum articles to analyze per scan
-MAX_ARTICLES = 15
+# Maximum articles to analyze per scan (reduced for deeper analysis)
+MAX_ARTICLES = 8
 
 # Path to background context
 BACKGROUND_PATH = Path(__file__).parent.parent / "doc" / "background.md"
@@ -125,11 +125,26 @@ class Scanner:
                 debug_step(logger, f"SKIP URL [{i+1}]", f"Already in storage: {url[:50]}...")
                 logger.info(f"[{i+1}] SKIP (already stored): {url[:60]}...")
                 articles_skipped += 1
-                analyses.append(ArticleAnalysis(
-                    url=url,
-                    title=result.get("title", "Previously analyzed"),
-                    is_new=False
-                ))
+                
+                # Fetch stored article data for display
+                stored_article = self.storage.get_article_by_url(url)
+                if stored_article:
+                    analyses.append(ArticleAnalysis(
+                        url=url,
+                        title=stored_article.title or result.get("title", "Previously analyzed"),
+                        relevance_score=stored_article.relevance_score,
+                        indicator_category=stored_article.indicator_category or "other",
+                        indicator_score=stored_article.relevance_score,  # Use relevance_score as indicator_score
+                        risk_signals=stored_article.risk_signals,
+                        summary=stored_article.content,
+                        is_new=False
+                    ))
+                else:
+                    analyses.append(ArticleAnalysis(
+                        url=url,
+                        title=result.get("title", "Previously analyzed"),
+                        is_new=False
+                    ))
                 continue
             
             # Analyze new article
@@ -137,17 +152,29 @@ class Scanner:
             logger.info(f"{article_num} Analyzing: {url[:60]}...")
             analysis_result = self.llm_client.analyze_article(url, background)
             
+            # Skip storing if analysis failed
+            if analysis_result.get("analysis_failed"):
+                logger.warning(f"⚠ Skipping failed article (will retry next scan): {url[:60]}...")
+                continue
+            
+            # Get source weight from search result
+            source_weight = result.get("source_weight", 1.0)
+            indicator_category = analysis_result.get("indicator_category", "other")
+            
             analysis = ArticleAnalysis(
                 url=url,
                 title=analysis_result.get("title", ""),
-                relevance_score=analysis_result.get("relevance_score", 0),
+                relevance_score=analysis_result.get("relevance_score", analysis_result.get("indicator_score", 0)),
+                indicator_category=indicator_category,
+                indicator_score=analysis_result.get("indicator_score", 0),
                 risk_signals=analysis_result.get("risk_signals", []),
                 summary=analysis_result.get("summary", ""),
+                source_weight=source_weight,
                 is_new=True
             )
             analyses.append(analysis)
             articles_analyzed += 1
-            logger.info(f"✓ Analysis complete: relevance={analysis.relevance_score}, signals={len(analysis.risk_signals)}")
+            logger.info(f"✓ Analysis complete: indicator={indicator_category}, score={analysis.indicator_score}, weight={source_weight}")
             
             # Store the article with enhanced fields
             debug_step(logger, f"STORE ARTICLE {article_num}", f"Saving to SQLite")
@@ -159,27 +186,27 @@ class Scanner:
                 title=analysis.title,
                 relevance_score=analysis.relevance_score,
                 risk_signals=analysis.risk_signals,
-                indicator_category=self._classify_indicator(analysis)
+                indicator_category=indicator_category
             )
             self.storage.save_article(stored)
-            logger.info(f"✓ Article stored in database (category: {stored.indicator_category})")
+            logger.info(f"✓ Article stored in database (category: {indicator_category})")
         
         logger.info(f"Analysis complete: {articles_analyzed} analyzed, {articles_skipped} skipped")
         
-        # Step 4: Calculate probability
-        new_analyses = [a for a in analyses if a.is_new and a.relevance_score > 0]
+        # Step 4: Calculate probability (include ALL analyses, both new and skipped)
+        all_valid_analyses = [a for a in analyses if a.indicator_score > 0]
         
-        if new_analyses:
-            debug_step(logger, "CALCULATE PROBABILITY", f"Synthesizing {len(new_analyses)} relevant analyses")
-            logger.info("Calculating bubble probability")
+        if all_valid_analyses:
+            debug_step(logger, "CALCULATE PROBABILITY", f"Synthesizing {len(all_valid_analyses)} analyses (new + historical)")
+            logger.info(f"Calculating bubble probability from {len(all_valid_analyses)} articles")
             probability_result = self.llm_client.calculate_probability(
-                [a.model_dump() for a in new_analyses],
+                [a.model_dump() for a in all_valid_analyses],
                 background
             )
             logger.info(f"✓ Probability: {probability_result.get('bubble_probability', 0)}% ({probability_result.get('risk_level', 'unknown')})")
         else:
-            debug_step(logger, "SKIP PROBABILITY", "No new relevant analyses found")
-            logger.info("No new relevant analyses, using default probability")
+            debug_step(logger, "SKIP PROBABILITY", "No relevant analyses found")
+            logger.info("No relevant analyses, using default probability")
             probability_result = {
                 "bubble_probability": 0,
                 "risk_level": "noise",
@@ -192,6 +219,7 @@ class Scanner:
             bubble_probability=int(probability_result.get("bubble_probability", 0)),
             risk_level=probability_result.get("risk_level", "noise"),
             interpretation=probability_result.get("interpretation", ""),
+            indicator_scores=probability_result.get("indicator_scores", {}),
             analyses=analyses,
             keywords_used=keywords,
             articles_analyzed=articles_analyzed,
@@ -261,35 +289,70 @@ class Scanner:
             # Check if already analyzed
             if self.storage.url_exists(url):
                 articles_skipped += 1
-                yield sse_event("skip", {
-                    "url": url,
-                    "title": result.get("title", "Previously analyzed"),
-                    "skipped_count": articles_skipped
-                })
-                analyses.append(ArticleAnalysis(
-                    url=url,
-                    title=result.get("title", "Previously analyzed"),
-                    is_new=False
-                ))
+                
+                # Fetch stored article data for display
+                stored_article = self.storage.get_article_by_url(url)
+                if stored_article:
+                    yield sse_event("skip", {
+                        "url": url,
+                        "title": stored_article.title or result.get("title", "Previously analyzed"),
+                        "indicator_score": stored_article.relevance_score,
+                        "indicator_category": stored_article.indicator_category or "other",
+                        "risk_signals": stored_article.risk_signals,
+                        "summary": stored_article.content,
+                        "skipped_count": articles_skipped
+                    })
+                    analyses.append(ArticleAnalysis(
+                        url=url,
+                        title=stored_article.title or result.get("title", "Previously analyzed"),
+                        relevance_score=stored_article.relevance_score,
+                        indicator_category=stored_article.indicator_category or "other",
+                        indicator_score=stored_article.relevance_score,
+                        risk_signals=stored_article.risk_signals,
+                        summary=stored_article.content,
+                        is_new=False
+                    ))
+                else:
+                    yield sse_event("skip", {
+                        "url": url,
+                        "title": result.get("title", "Previously analyzed"),
+                        "skipped_count": articles_skipped
+                    })
+                    analyses.append(ArticleAnalysis(
+                        url=url,
+                        title=result.get("title", "Previously analyzed"),
+                        is_new=False
+                    ))
                 continue
             
             # Analyze new article
             yield sse_event("log", {"message": f"Analyzing article {articles_analyzed + 1}/{MAX_ARTICLES}..."})
             analysis_result = self.llm_client.analyze_article(url, background)
             
+            # Skip storing if analysis failed
+            if analysis_result.get("analysis_failed"):
+                yield sse_event("log", {"message": f"⚠ Analysis failed, will retry next scan"})
+                continue
+            
+            # Get source weight from search result
+            source_weight = result.get("source_weight", 1.0)
+            indicator_category = analysis_result.get("indicator_category", "other")
+            
             analysis = ArticleAnalysis(
                 url=url,
                 title=analysis_result.get("title", ""),
-                relevance_score=analysis_result.get("relevance_score", 0),
+                relevance_score=analysis_result.get("relevance_score", analysis_result.get("indicator_score", 0)),
+                indicator_category=indicator_category,
+                indicator_score=analysis_result.get("indicator_score", 0),
                 risk_signals=analysis_result.get("risk_signals", []),
                 summary=analysis_result.get("summary", ""),
+                source_weight=source_weight,
                 is_new=True
             )
             analyses.append(analysis)
             articles_analyzed += 1
             
             # Store article
-            indicator_category = self._classify_indicator(analysis)
             stored = StoredArticle(
                 url=url,
                 content=analysis.summary,
@@ -306,29 +369,31 @@ class Scanner:
             yield sse_event("article", {
                 "url": url,
                 "title": analysis.title,
-                "relevance_score": analysis.relevance_score,
+                "indicator_score": analysis.indicator_score,
+                "indicator_category": indicator_category,
+                "source_weight": source_weight,
                 "risk_signals": analysis.risk_signals,
                 "summary": analysis.summary,
-                "indicator_category": indicator_category,
                 "is_new": True,
                 "analyzed_count": articles_analyzed,
                 "max_articles": MAX_ARTICLES
             })
         
-        # Step 4: Calculate probability
-        new_analyses = [a for a in analyses if a.is_new and a.relevance_score > 0]
+        # Step 4: Calculate probability (include ALL analyses, both new and skipped)
+        all_valid_analyses = [a for a in analyses if a.indicator_score > 0]
         
-        if new_analyses:
-            yield sse_event("log", {"message": "Calculating bubble probability..."})
+        if all_valid_analyses:
+            yield sse_event("log", {"message": f"Calculating probability from {len(all_valid_analyses)} articles..."})
             probability_result = self.llm_client.calculate_probability(
-                [a.model_dump() for a in new_analyses],
+                [a.model_dump() for a in all_valid_analyses],
                 background
             )
         else:
             probability_result = {
                 "bubble_probability": 0,
                 "risk_level": "noise",
-                "interpretation": "No new relevant articles to analyze"
+                "interpretation": "No relevant articles to analyze",
+                "indicator_scores": {}
             }
         
         # Final result
@@ -336,6 +401,7 @@ class Scanner:
             "bubble_probability": int(probability_result.get("bubble_probability", 0)),
             "risk_level": probability_result.get("risk_level", "noise"),
             "interpretation": probability_result.get("interpretation", ""),
+            "indicator_scores": probability_result.get("indicator_scores", {}),
             "articles_analyzed": articles_analyzed,
             "articles_skipped": articles_skipped,
             "keywords_used": keywords,
@@ -345,3 +411,4 @@ class Scanner:
         logger.info("=" * 60)
         logger.info(f"STREAMING SCAN COMPLETE: {probability_result.get('bubble_probability', 0)}%")
         logger.info("=" * 60)
+

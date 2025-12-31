@@ -11,8 +11,11 @@ class ArticleAnalysis(BaseModel):
     url: str
     title: str = ""
     relevance_score: int = Field(default=0, ge=0, le=100, description="0-100 relevance to bubble indicators")
+    indicator_category: str = "other"  # Which indicator this article relates to
+    indicator_score: int = Field(default=0, ge=0, le=100, description="0-100 risk score for indicator")
     risk_signals: list[str] = Field(default_factory=list, description="Detected risk signals")
     summary: str = ""
+    source_weight: float = 1.0  # Source credibility weight
     is_new: bool = True  # False if skipped (already in storage)
 
 
@@ -21,6 +24,7 @@ class ScanResult(BaseModel):
     bubble_probability: int = Field(default=0, ge=0, le=100, description="0-100 probability score")
     risk_level: str = ""  # e.g., "noise", "rising", "high", "burst"
     interpretation: str = ""
+    indicator_scores: dict = Field(default_factory=dict)  # Score per indicator
     analyses: list[ArticleAnalysis] = Field(default_factory=list)
     keywords_used: list[str] = Field(default_factory=list)
     articles_analyzed: int = 0

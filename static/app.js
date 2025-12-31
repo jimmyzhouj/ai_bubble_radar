@@ -64,10 +64,14 @@ function runScan() {
         const data = JSON.parse(e.data);
         articlesSkipped.textContent = data.skipped_count;
 
-        // Add skipped article card
+        // Add skipped article card with full details if available
         const cardHtml = createArticleCard({
             url: data.url,
             title: data.title,
+            indicator_score: data.indicator_score,
+            indicator_category: data.indicator_category,
+            risk_signals: data.risk_signals,
+            summary: data.summary,
             is_new: false
         });
         articlesList.insertAdjacentHTML('beforeend', cardHtml);
@@ -146,7 +150,9 @@ function finishScan(message, isError = false) {
  */
 function createArticleCard(article) {
     const isNew = article.is_new !== false;
-    const relevanceClass = getRelevanceClass(article.relevance_score || 0);
+    const score = article.indicator_score || article.relevance_score || 0;
+    const relevanceClass = getRelevanceClass(score);
+    const hasDetails = article.summary || (article.risk_signals && article.risk_signals.length > 0);
 
     return `
         <div class="article-card ${isNew ? '' : 'skipped'}">
@@ -156,20 +162,20 @@ function createArticleCard(article) {
                         ${escapeHtml(article.title || 'Untitled')}
                     </a>
                 </div>
-                ${isNew ?
-            `<span class="relevance-score ${relevanceClass}">${article.relevance_score || 0}%</span>` :
-            `<span class="skipped-badge">Previously analyzed</span>`
-        }
+                <div class="article-badges">
+                    <span class="relevance-score ${relevanceClass}">Risk: ${score}%</span>
+                    ${!isNew ? '<span class="skipped-badge">Previously analyzed</span>' : ''}
+                </div>
             </div>
-            ${isNew && article.summary ? `<p class="article-summary">${escapeHtml(article.summary)}</p>` : ''}
-            ${isNew && article.risk_signals && article.risk_signals.length > 0 ? `
+            ${article.summary ? `<p class="article-summary">${escapeHtml(article.summary)}</p>` : ''}
+            ${article.risk_signals && article.risk_signals.length > 0 ? `
                 <div class="risk-signals">
                     ${article.risk_signals.map(signal =>
-            `<span class="signal-tag">${escapeHtml(signal)}</span>`
-        ).join('')}
+        `<span class="signal-tag">${escapeHtml(signal)}</span>`
+    ).join('')}
                 </div>
             ` : ''}
-            ${isNew && article.indicator_category ? `
+            ${article.indicator_category ? `
                 <div class="indicator-category">
                     <span class="category-tag">${escapeHtml(article.indicator_category)}</span>
                 </div>

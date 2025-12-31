@@ -89,6 +89,31 @@ class ArticleStorage:
         finally:
             conn.close()
     
+    def get_article_by_url(self, url: str) -> StoredArticle | None:
+        """Get a stored article by its URL."""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT url, content, news_date, store_date, title, relevance_score, risk_signals, indicator_category
+                FROM articles WHERE url = ?
+            """, (url,))
+            row = cursor.fetchone()
+            if row:
+                return StoredArticle(
+                    url=row[0],
+                    content=row[1] or "",
+                    news_date=row[2],
+                    store_date=row[3] or "",
+                    title=row[4] or "",
+                    relevance_score=row[5] or 0,
+                    risk_signals=json.loads(row[6]) if row[6] else [],
+                    indicator_category=row[7]
+                )
+            return None
+        finally:
+            conn.close()
+    
     def save_article(self, article: StoredArticle) -> None:
         """Save an article to storage."""
         conn = sqlite3.connect(self.db_path)
@@ -251,4 +276,25 @@ class ArticleStorage:
             return count
         finally:
             conn.close()
-
+    
+    def delete_failed_articles(self) -> int:
+        """Delete articles that failed to analyze. Returns count of deleted articles."""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            cursor = conn.cursor()
+            # Find articles with 'Analysis failed' title or empty/null content
+            cursor.execute("""
+                SELECT COUNT(*) FROM articles 
+                WHERE title = 'Analysis failed' OR title IS NULL OR title = ''
+            """)
+            count = cursor.fetchone()[0]
+            
+            cursor.execute("""
+                DELETE FROM articles 
+                WHERE title = 'Analysis failed' OR title IS NULL OR title = ''
+            """)
+            conn.commit()
+            logger.info(f"Deleted {count} failed articles from storage")
+            return count
+        finally:
+            conn.close()
