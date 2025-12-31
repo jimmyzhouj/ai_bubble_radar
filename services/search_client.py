@@ -98,5 +98,10 @@ class SearchClient:
                     seen_urls.add(url)
                     all_results.append(result)
         
-        logger.info(f"Total unique results: {len(all_results)}")
+        # Sort by date (newest first)
+        # Handle missing/empty dates by putting them at the end
+        all_results.sort(key=lambda x: x.get("date") or "", reverse=True)
+        
+        logger.info(f"Total unique results: {len(all_results)} (sorted by date, newest first)")
         return all_results
+

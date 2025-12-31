@@ -102,23 +102,28 @@ class Scanner:
             )
         
         # Stage 2: Analyze each article (with deduplication)
-        debug_step(logger, "ANALYZE ARTICLES", f"Processing up to {MAX_ARTICLES} articles with deduplication")
+        debug_step(logger, "ANALYZE ARTICLES", f"Processing until {MAX_ARTICLES} NEW articles analyzed")
         logger.info("STAGE 2: Article analysis with deduplication")
         analyses = []
         articles_skipped = 0
         articles_analyzed = 0
         
-        for i, result in enumerate(search_results[:MAX_ARTICLES]):
+        for i, result in enumerate(search_results):
+            # Stop when we've analyzed enough NEW articles
+            if articles_analyzed >= MAX_ARTICLES:
+                logger.info(f"Reached {MAX_ARTICLES} new articles, stopping scan")
+                break
+            
             url = result.get("url", "")
             if not url:
                 continue
             
-            article_num = f"[{i+1}/{min(len(search_results), MAX_ARTICLES)}]"
+            article_num = f"[new:{articles_analyzed+1}/{MAX_ARTICLES}]"
             
             # Check if already analyzed
             if self.storage.url_exists(url):
-                debug_step(logger, f"SKIP ARTICLE {article_num}", f"Already in storage: {url[:50]}...")
-                logger.info(f"{article_num} SKIP (already stored): {url[:60]}...")
+                debug_step(logger, f"SKIP URL [{i+1}]", f"Already in storage: {url[:50]}...")
+                logger.info(f"[{i+1}] SKIP (already stored): {url[:60]}...")
                 articles_skipped += 1
                 analyses.append(ArticleAnalysis(
                     url=url,
