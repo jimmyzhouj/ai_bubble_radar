@@ -89,3 +89,53 @@
 - **Takeaway:** When aggregating scores, consider whether historical/cached data should contribute to the final result
 
 ---
+
+### Search API Payload Format Mismatch
+- **Date:** 2025-12-29
+- **Category:** Bug
+- **Problem:** Search API returned 422 Unprocessable Entity error
+- **Root Cause:** Payload used `{"query": "string"}` but API expected `{"keywords": ["string"]}`
+- **Solution:** Changed payload from single string to list format: `{"keywords": [query]}`
+- **Takeaway:** Always verify API payload schema against documentation; list vs string types matter
+
+---
+
+### LLM Response Contains Thinking Text Before JSON
+- **Date:** 2025-12-29
+- **Category:** Bug
+- **Problem:** JSON parsing failed because LLM included reasoning/thinking text before the actual JSON
+- **Root Cause:** LLM model outputs thought process before structured response
+- **Solution:** Created `extract_json()` helper that uses regex to find JSON array/object within text, handles markdown code blocks
+- **Takeaway:** Never assume LLM returns pure JSON; always use robust extraction that handles preamble text
+
+---
+
+### Search API Returns Data But Parsed As 0 Results
+- **Date:** 2025-12-29
+- **Category:** Bug
+- **Problem:** Search API returned 200 OK with 9000+ bytes but code reported 0 results
+- **Root Cause:** Code expected `data.get("results")` but API returned `{"queries": [{"response": {...}}]}`
+- **Solution:** Added debug logging to inspect response structure, then parsed `queries[].response.results`
+- **Takeaway:** When API returns success but data seems empty, log and inspect the actual response structure
+
+---
+
+### Pydantic Validation Error Float to Int
+- **Date:** 2025-12-29
+- **Category:** Bug
+- **Problem:** ScanResult raised validation error: "got a number with a fractional part" for bubble_probability
+- **Root Cause:** LLM returned 33.5 (float) but Pydantic model expected int
+- **Solution:** Wrapped value with `int()`: `bubble_probability=int(probability_result.get("bubble_probability", 0))`
+- **Takeaway:** Always cast LLM numeric outputs to expected types; LLMs don't guarantee integer responses
+
+---
+
+### Gemini API 503 Overload Errors
+- **Date:** 2025-12-29
+- **Category:** Bug
+- **Problem:** LLM calls failed with 503 UNAVAILABLE "model is overloaded"
+- **Root Cause:** Gemini backend was temporarily overloaded
+- **Solution:** Added retry logic with exponential backoff (1s, 2s, 4s delays, max 3 attempts) using `is_retryable_error()` helper
+- **Takeaway:** Always implement retry with backoff for external API calls; transient failures are common
+
+---
