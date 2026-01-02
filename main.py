@@ -137,5 +137,7 @@ async def get_articles(
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8008)
+    # Use PORT from environment variable if available (for deployment), otherwise default to 8008
+    port = int(os.getenv("PORT", "8008"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
 
